@@ -1,0 +1,276 @@
+<!-- Interaktivní dashboard zpětné vazby – živé napojení na Google Sheets -->
+<meta charset="utf-8">
+<style>
+  :root{
+    --bg:#FAF7F2; --card:#FFFFFF; --ink:#23211E; --muted:#7C766C;
+    --hair:#E8E1D6; --hair-strong:#D9D0C2;
+    --s1:#2E7D60; --s2:#7FB069; --s3:#E0A458; --s4:#C2532E; --sna:#BDB5A8;
+    --radius:14px;
+  }
+  *{box-sizing:border-box} html,body{margin:0}
+  body{background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.45;-webkit-font-smoothing:antialiased;padding:28px 22px 56px}
+  .wrap{max-width:1080px;margin:0 auto}
+
+  .topline{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+  .eyebrow{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:0 0 8px}
+  h1{font-size:clamp(26px,4vw,40px);line-height:1.05;letter-spacing:-.02em;font-weight:800;margin:0 0 6px}
+  .sub{color:var(--muted);font-size:15px;margin:0 0 18px;max-width:60ch}
+
+  .status{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted);white-space:nowrap}
+  .status .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  .status.ok .dot{background:var(--s1)} .status.err .dot{background:var(--s4)}
+  .status.err{color:var(--s4)}
+  .reload{border:1px solid var(--hair-strong);background:var(--card);color:var(--ink);
+    font:inherit;font-size:12.5px;font-weight:600;padding:7px 13px;border-radius:999px;cursor:pointer}
+  .reload:hover{background:var(--bg)}
+
+  .banner{background:#FBF1DF;border:1px solid #EAD2A6;color:#7A5A1E;font-size:13px;
+    padding:11px 15px;border-radius:12px;margin:0 0 20px}
+  .banner code{background:#fff;padding:1px 6px;border-radius:5px;border:1px solid #EAD2A6}
+
+  .filter{display:inline-flex;gap:4px;background:var(--card);border:1px solid var(--hair-strong);
+    border-radius:999px;padding:4px;margin:8px 0 26px;flex-wrap:wrap}
+  .seg{border:0;background:transparent;color:var(--muted);font:inherit;font-weight:600;font-size:13.5px;
+    padding:8px 15px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;transition:.15s}
+  .seg:hover{color:var(--ink)} .seg .dot{width:9px;height:9px;border-radius:50%}
+  .seg.active{color:#fff}
+
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px}
+  .kpi{background:var(--card);border:1px solid var(--hair);border-radius:var(--radius);padding:16px 18px}
+  .kpi .label{font-size:12px;color:var(--muted);font-weight:600;margin-bottom:8px}
+  .kpi .val{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1}
+  .kpi .val small{font-size:14px;font-weight:600;color:var(--muted)}
+  .kpi .foot{font-size:11.5px;color:var(--muted);margin-top:7px}
+
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:18px}
+  .panel{background:var(--card);border:1px solid var(--hair);border-radius:var(--radius);padding:18px 20px 20px}
+  .panel h2{font-size:15px;font-weight:700;margin:0 0 2px;letter-spacing:-.01em}
+  .panel .hint{font-size:12px;color:var(--muted);margin:0 0 14px}
+  .chartbox{position:relative;height:300px}
+
+  .comments h2{font-size:15px;font-weight:700;margin:0 0 14px}
+  .cgrid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .col h3{font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:0 0 12px;font-weight:700}
+  .quote{border-left:3px solid var(--hair-strong);padding:2px 0 2px 13px;margin:0 0 13px;font-size:14px}
+  .quote .who{display:block;font-size:11px;color:var(--muted);font-weight:600;margin-top:4px}
+  .empty{color:var(--muted);font-size:13px;font-style:italic}
+
+  .note{margin-top:24px;font-size:12.5px;color:var(--muted);background:var(--card);
+    border:1px dashed var(--hair-strong);border-radius:12px;padding:14px 16px}
+  .note b{color:var(--ink)} .note ul{margin:8px 0 0;padding-left:18px} .note li{margin:3px 0}
+
+  @media(max-width:760px){.kpis{grid-template-columns:repeat(2,1fr)}.grid2,.cgrid{grid-template-columns:1fr}}
+</style>
+
+<div class="wrap">
+  <div class="topline">
+    <div>
+      <p class="eyebrow">Zpětná vazba účastníků</p>
+      <h1>Spokojenost se semináři</h1>
+    </div>
+    <div class="status" id="status"><span class="dot"></span><span id="statusText">Načítám…</span>
+      <button class="reload" id="reload">Načíst znovu</button></div>
+  </div>
+  <p class="sub">Data se načítají živě z tabulky odpovědí a obnovují se automaticky. Přepni výběr akce a vše se přefiltruje.</p>
+
+  <div class="banner" id="banner" style="display:none"></div>
+
+  <div class="filter" id="filter"></div>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="grid2">
+    <div class="panel">
+      <h2>Spokojenost s organizací akce</h2>
+      <p class="hint">% odpovědí se známkou 1–2 (jako ve škole, 1 = nejlepší)</p>
+      <div class="chartbox"><canvas id="cGrades"></canvas></div>
+    </div>
+    <div class="panel">
+      <h2>Přínos a relevance</h2>
+      <p class="hint">Rozložení slovních odpovědí, 100 % = všichni respondenti dané akce</p>
+      <div class="chartbox"><canvas id="cOrdinal"></canvas></div>
+    </div>
+  </div>
+
+  <div class="panel comments">
+    <h2>Co účastníci napsali</h2>
+    <div class="cgrid">
+      <div class="col"><h3>Pochvaly a co se líbilo</h3><div id="praise"></div></div>
+      <div class="col"><h3>Podněty ke zlepšení</h3><div id="improve"></div></div>
+    </div>
+  </div>
+
+  <div class="note" id="note"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+/* ===================== NASTAVENÍ ===================== */
+// Sem vlož URL webové aplikace z Apps Scriptu (krok 6 v Code.gs).
+// Když necháš prázdné, zobrazí se UKÁZKOVÁ data.
+const API_URL = "https://script.google.com/macros/s/AKfycbyLKancXj2J0aP8kKMmWfpbv6_6NPNWGZI_8RBL_cTzYgN9OhyYygQtVM8UvTztIf4M9w/exec";
+const REFRESH_MS = 60000;   // automatické obnovení každých 60 s
+/* ===================================================== */
+
+const DEMO = [{"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 1, "lektor": 1, "organizace": 2, "misto": 1, "tema": "SPÍŠE ANO", "info": "ANO NĚKOLIK", "txt_lektor": "líbily se mi konkrétní příklady z praxe", "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 3, "lektor": 2, "organizace": 1, "misto": 1, "tema": "SPÍŠE NE", "info": "SPÍŠE MÁLO", "txt_lektor": null, "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 2, "lektor": 1, "organizace": 1, "misto": 1, "tema": "ROZHODNĚ ANO", "info": "ANO MNOHO", "txt_lektor": "Kazuistiky", "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 1, "lektor": 2, "organizace": null, "misto": 2, "tema": "SPÍŠE ANO", "info": "ANO NĚKOLIK", "txt_lektor": "Příběhy z praxe", "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 2, "lektor": 1, "organizace": 1, "misto": 2, "tema": "ROZHODNĚ ANO", "info": "ANO MNOHO", "txt_lektor": null, "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 1, "lektor": 2, "organizace": 2, "misto": 1, "tema": "SPÍŠE ANO", "info": "ANO NĚKOLIK", "txt_lektor": null, "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 1, "lektor": 1, "organizace": 1, "misto": 1, "tema": "ROZHODNĚ ANO", "info": "ANO MNOHO", "txt_lektor": null, "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 2, "lektor": 2, "organizace": 1, "misto": 1, "tema": "SPÍŠE NE", "info": "SPÍŠE MÁLO", "txt_lektor": null, "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 2, "lektor": 3, "organizace": 2, "misto": 1, "tema": "SPÍŠE ANO, ROZHODNĚ NE", "info": "ANO NĚKOLIK", "txt_lektor": "nefungoval dataprojektor", "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 1, "lektor": 2, "organizace": 2, "misto": 2, "tema": "SPÍŠE ANO", "info": "ANO NĚKOLIK", "txt_lektor": "Zajímavé", "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 2, "lektor": 3, "organizace": null, "misto": 1, "tema": "SPÍŠE NE", "info": null, "txt_lektor": null, "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 1, "lektor": 1, "organizace": 1, "misto": 1, "tema": "ROZHODNĚ ANO", "info": "ANO MNOHO", "txt_lektor": "Velmi zajímavě zpracované téma.", "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 2, "lektor": 2, "organizace": 2, "misto": 2, "tema": "SPÍŠE ANO", "info": "ANO NĚKOLIK", "txt_lektor": "Film", "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 3, "lektor": 2, "organizace": 2, "misto": 2, "tema": "SPÍŠE ANO", "info": "SPÍŠE MÁLO", "txt_lektor": null, "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 1, "lektor": 1, "organizace": 1, "misto": 1, "tema": "SPÍŠE ANO", "info": "ANO NĚKOLIK", "txt_lektor": "Líbilo se nám, že seminář prokládal i filmem.", "txt_vzkaz": "Vždy se na vaše semináře těšíme."}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 1, "lektor": 2, "organizace": 2, "misto": 1, "tema": "SPÍŠE NE", "info": "SPÍŠE MÁLO", "txt_lektor": null, "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 2, "lektor": 2, "organizace": 2, "misto": 2, "tema": "SPÍŠE ANO", "info": "ANO NĚKOLIK", "txt_lektor": null, "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 1, "lektor": 1, "organizace": 1, "misto": 1, "tema": "ROZHODNĚ ANO", "info": "ANO NĚKOLIK", "txt_lektor": "Seminář byl moc pěkný", "txt_vzkaz": "Děkujeme za to co děláte."}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 1, "lektor": 1, "organizace": 1, "misto": 1, "tema": "SPÍŠE ANO", "info": "ANO NĚKOLIK", "txt_lektor": "Zajímavý seminář se spoustou důležitých informací.", "txt_vzkaz": "Vždy jsme spokojeni."}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 1, "lektor": 1, "organizace": 1, "misto": 1, "tema": "ROZHODNĚ ANO", "info": "ANO MNOHO", "txt_lektor": "Vše skvělé, užitečné a potřebné informace.", "txt_vzkaz": null}, {"eventName": "14.3. 2026 seminář s programem pro děti -Káva s Párou", "program": 1, "lektor": 1, "organizace": 1, "misto": 1, "tema": "SPÍŠE ANO", "info": "ANO NĚKOLIK", "txt_lektor": "Pěkný seminář, který nás pohltil.", "txt_vzkaz": "Vaše semináře jsou skvělé."}, {"eventName": "19.-21.6.2026 Víkend pro adoptivní tatínky", "program": 1, "lektor": 2, "organizace": 1, "misto": 1, "tema": "SPÍŠE ANO", "info": "ANO NĚKOLIK", "txt_lektor": null, "txt_vzkaz": null}, {"eventName": "19.-21.6.2026 Víkend pro adoptivní tatínky", "program": 1, "lektor": 1, "organizace": 1, "misto": 1, "tema": "ROZHODNĚ ANO", "info": "ANO MNOHO", "txt_lektor": "Velmi oceňuji příklady z praxe", "txt_vzkaz": null}, {"eventName": "19.-21.6.2026 Víkend pro adoptivní tatínky", "program": 1, "lektor": 1, "organizace": 1, "misto": 1, "tema": "ROZHODNĚ ANO", "info": "ANO NĚKOLIK", "txt_lektor": "Není to školené  ale čerpá hlavně z praxe.", "txt_vzkaz": "Byly velké připomínky k páteční večeři dětí (špagety). Prý to bylo nepoživatelné, hodně dětí to nejedlo. Proč neměly to samé jako rodiče?"}, {"eventName": "19.-21.6.2026 Víkend pro adoptivní tatínky", "program": 1, "lektor": 1, "organizace": 1, "misto": 2, "tema": "ROZHODNĚ ANO", "info": "ANO MNOHO", "txt_lektor": "Malo teorie a mnoho praxe.", "txt_vzkaz": null}, {"eventName": "19.-21.6.2026 Víkend pro adoptivní tatínky", "program": 5, "lektor": 1, "organizace": 1, "misto": 3, "tema": "ROZHODNĚ ANO", "info": "ANO MNOHO", "txt_lektor": null, "txt_vzkaz": null}, {"eventName": "19.-21.6.2026 Víkend pro adoptivní tatínky", "program": 1, "lektor": 1, "organizace": 1, "misto": 1, "tema": "ROZHODNĚ ANO", "info": "ANO MNOHO", "txt_lektor": "Inspirativni pribehy. Zpusob vypraveni.", "txt_vzkaz": "Libi se mi akce velmi. Je tezke najit namet, nemam zadny. Dekuju."}, {"eventName": "19.-21.6.2026 Víkend pro adoptivní tatínky", "program": 1, "lektor": 1, "organizace": 1, "misto": 1, "tema": "ROZHODNĚ ANO", "info": "ANO NĚKOLIK", "txt_lektor": "Líbil celkový přístup a provázanost na praktické příklady.", "txt_vzkaz": null}, {"eventName": "19.-21.6.2026 Víkend pro adoptivní tatínky", "program": null, "lektor": 2, "organizace": 2, "misto": 1, "tema": "SPÍŠE ANO", "info": "ANO NĚKOLIK", "txt_lektor": "Navrhl, že by rád diskuzi, ale spíše přednášel. Přišlo mi, že se jedno téma probíralo dokola a nestihlo se toho více. Ale vyprávění bylo poutavé a bavilo.", "txt_vzkaz": null}, {"eventName": "19.-21.6.2026 Víkend pro adoptivní tatínky", "program": 1, "lektor": 1, "organizace": 2, "misto": 2, "tema": "ROZHODNĚ ANO", "info": "ANO NĚKOLIK", "txt_lektor": null, "txt_vzkaz": null}, {"eventName": "19.-21.6.2026 Víkend pro adoptivní tatínky", "program": 5, "lektor": 5, "organizace": 5, "misto": 5, "tema": "ROZHODNĚ ANO", "info": "ANO NĚKOLIK", "txt_lektor": "Pojmenoval a jasně specifikoval důležité hodnoty", "txt_vzkaz": "Formát i náplň akce mi velmi vyhovoval. Diky"}, {"eventName": "19.-21.6.2026 Víkend pro adoptivní tatínky", "program": 2, "lektor": 1, "organizace": 1, "misto": 2, "tema": "ROZHODNĚ ANO", "info": "ANO NĚKOLIK", "txt_lektor": "Perfektní přístup, schopnost zaujat a odbornost, resp. vlastní zkušenost. Jediným negativem může být mírná absence zkušeností s NRP (teorie attachmentu a pod.), jinak ale perfektní.", "txt_vzkaz": "Pokračovat dál 👍."}, {"eventName": "19.-21.6.2026 Víkend pro adoptivní tatínky", "program": 1, "lektor": 1, "organizace": 2, "misto": 2, "tema": "ROZHODNĚ ANO", "info": "ANO MNOHO", "txt_lektor": "Mužský potenciál. Odbornost.", "txt_vzkaz": "Chyběl mi jakýkoliv potvrzující email o úspěšné registraci či platbě na tuto akci! Jinak vše bylo skvělé a klobou dolů před všemi, kteří tyto akce pořádají a organizují. Děkuji a smekám 😊"}];
+
+// paleta pro libovolný počet akcí (cyklí se)
+const PALETTE = ["#2F7E78","#C77A3C","#5B6FA8","#8A8D3E","#A85A78","#3E8E5E","#B5532E"];
+const GRADE_Q = [["program","Odborný program"],["lektor","Lektor"],["organizace","Organizace"],["misto","Místo konání"]];
+const TEMA_CATS = ["ROZHODNĚ ANO","SPÍŠE ANO","SPÍŠE NE","ROZHODNĚ NE"];
+const INFO_CATS = ["ANO MNOHO","ANO NĚKOLIK","SPÍŠE MÁLO","NE / TÉMĚŘ NIC"];
+const SCOLORS = [css("--s1"),css("--s2"),css("--s3"),css("--s4")];
+const IMPROVE_HINTS = ["nefungoval","připomínky","špaget","chyběl","absence","spíše přednášel","dokola","nestihlo","negativ"];
+
+let RAW = [], EVENTS = [], COLOR = {}, active = "all";
+let chGrades, chOrd;
+
+function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim();}
+function esc(s){return s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
+function shortLabel(n){let s=n.replace(/^[\d.\s\-–]+/,"").trim()||n;return s.length>24?s.slice(0,22).trim()+"…":s;}
+function rows(){return active==="all"?RAW:RAW.filter(r=>r.eventName===active);}
+function scope(){return active==="all"?EVENTS:[active];}
+
+/* ---------- načtení dat ---------- */
+async function load(){
+  const st=document.getElementById("status"), txt=document.getElementById("statusText");
+  st.className="status";
+  if(!API_URL){
+    RAW = DEMO; afterLoad();
+    document.getElementById("banner").style.display="block";
+    document.getElementById("banner").innerHTML=
+      'Zobrazena <b>ukázková data</b>. Pro živé napojení vlož adresu webové aplikace do proměnné <code>API_URL</code> v kódu.';
+    st.className="status"; txt.textContent="Ukázkový režim";
+    return;
+  }
+  txt.textContent="Načítám…";
+  try{
+    const res=await fetch(API_URL,{cache:"no-store"});
+    if(!res.ok) throw new Error("HTTP "+res.status);
+    const data=await res.json();
+    if(!Array.isArray(data)) throw new Error("neočekávaný formát");
+    RAW=data; afterLoad();
+    st.className="status ok";
+    txt.textContent="Aktualizováno "+new Date().toLocaleTimeString("cs-CZ",{hour:"2-digit",minute:"2-digit"});
+  }catch(e){
+    st.className="status err";
+    txt.textContent="Nepodařilo se načíst data – zkontroluj URL a nasazení skriptu";
+    console.error(e);
+  }
+}
+function afterLoad(){
+  // dynamický seznam akcí podle dat, seřazený podle počtu odpovědí
+  const counts={}; RAW.forEach(r=>counts[r.eventName]=(counts[r.eventName]||0)+1);
+  EVENTS=Object.keys(counts).sort((a,b)=>counts[b]-counts[a]);
+  EVENTS.forEach((e,i)=>COLOR[e]=PALETTE[i%PALETTE.length]);
+  if(active!=="all" && !EVENTS.includes(active)) active="all";
+  buildFilter(); renderAll();
+}
+
+/* ---------- filtr ---------- */
+function buildFilter(){
+  const f=document.getElementById("filter");
+  let html=`<button class="seg ${active==="all"?"active":""}" data-ev="all"
+    style="${active==="all"?"background:var(--ink)":""}">Všechny akce</button>`;
+  EVENTS.forEach(e=>{
+    const on=active===e;
+    html+=`<button class="seg ${on?"active":""}" data-ev="${esc(e)}"
+      style="${on?`background:${COLOR[e]}`:""}">
+      <span class="dot" style="background:${COLOR[e]}"></span>${esc(shortLabel(e))}</button>`;
+  });
+  f.innerHTML=html;
+  f.querySelectorAll(".seg").forEach(b=>b.onclick=()=>{active=b.dataset.ev;buildFilter();renderAll();});
+}
+
+/* ---------- KPI ---------- */
+function pct(n,d){return d?Math.round(n/d*100):0;}
+function renderKPIs(){
+  const r=rows(), grades=[];
+  r.forEach(x=>GRADE_Q.forEach(([k])=>{if(x[k]!=null)grades.push(x[k]);}));
+  const avg=grades.length?(grades.reduce((a,b)=>a+b,0)/grades.length):0;
+  const sat=pct(grades.filter(g=>g<=2).length,grades.length);
+  const temaPos=r.filter(x=>x.tema==="ROZHODNĚ ANO"||x.tema==="SPÍŠE ANO").length;
+  const cards=[
+    {label:"Odpovědí",val:r.length,foot:active==="all"?`napříč ${EVENTS.length} akcemi`:shortLabel(active)},
+    {label:"Průměrná známka",val:avg.toFixed(2),foot:"1 = nejlepší · 4 otázky"},
+    {label:"Spokojených (1–2)",val:sat+"<small> %</small>",foot:"podíl známek 1 a 2"},
+    {label:"Téma bylo aktuální",val:pct(temaPos,r.length)+"<small> %</small>",foot:"rozhodně/spíše ano"},
+  ];
+  document.getElementById("kpis").innerHTML=cards.map(c=>
+    `<div class="kpi"><div class="label">${c.label}</div><div class="val">${c.val}</div><div class="foot">${c.foot}</div></div>`).join("");
+}
+
+/* ---------- graf 1 ---------- */
+function gradeSat(ev){
+  return GRADE_Q.map(([k])=>{
+    const g=RAW.filter(r=>r.eventName===ev&&r[k]!=null).map(r=>r[k]);
+    return g.length?Math.round(g.filter(v=>v<=2).length/g.length*100):0;
+  });
+}
+function renderGrades(){
+  const ds=scope().map(ev=>({label:ev,data:gradeSat(ev),backgroundColor:COLOR[ev],borderRadius:5,maxBarThickness:46}));
+  if(chGrades)chGrades.destroy();
+  chGrades=new Chart(document.getElementById("cGrades"),{type:"bar",
+    data:{labels:GRADE_Q.map(q=>q[1]),datasets:ds},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:scope().length>1,labels:{boxWidth:12,font:{size:11.5}}},
+        tooltip:{callbacks:{title:c=>shortLabel(c[0].dataset.label),label:c=>` ${c.label}: ${c.parsed.y} %`}}},
+      scales:{y:{beginAtZero:true,max:100,ticks:{callback:v=>v+" %",font:{size:11}},grid:{color:css("--hair")}},
+        x:{grid:{display:false},ticks:{font:{size:11.5}}}}}});
+}
+
+/* ---------- graf 2 ---------- */
+function normCat(v){return v==="SPÍŠE ANO, ROZHODNĚ NE"?"SPÍŠE NE":v;}
+function ordRow(ev,field,cats){
+  const r=RAW.filter(x=>x.eventName===ev&&x[field]!=null), tot=r.length||1;
+  return cats.map(c=>Math.round(r.filter(x=>normCat(x[field])===c).length/tot*100));
+}
+function renderOrdinal(){
+  const evs=scope(), def=[];
+  evs.forEach(ev=>def.push({ev,field:"tema",cats:TEMA_CATS,name:"Téma aktuální"}));
+  evs.forEach(ev=>def.push({ev,field:"info",cats:INFO_CATS,name:"Nové informace"}));
+  const labels=def.map(d=>evs.length>1?`${d.name} · ${shortLabel(d.ev)}`:d.name);
+  const segLabels=["Nejlepší / mnoho","Spíše ano / několik","Spíše ne / málo","Nejhorší / nic"];
+  const datasets=[0,1,2,3].map(i=>({label:segLabels[i],backgroundColor:SCOLORS[i],borderRadius:3,maxBarThickness:34,
+    data:def.map(d=>ordRow(d.ev,d.field,d.cats)[i])}));
+  if(chOrd)chOrd.destroy();
+  chOrd=new Chart(document.getElementById("cOrdinal"),{type:"bar",data:{labels,datasets},
+    options:{indexAxis:"y",responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{position:"bottom",labels:{boxWidth:11,font:{size:11},padding:10}},
+        tooltip:{callbacks:{label:c=>c.parsed.x>0?` ${c.dataset.label}: ${c.parsed.x} %`:null}}},
+      scales:{x:{stacked:true,max:100,ticks:{callback:v=>v+" %",font:{size:11}},grid:{color:css("--hair")}},
+        y:{stacked:true,grid:{display:false},ticks:{font:{size:11}}}}}});
+}
+
+/* ---------- komentáře ---------- */
+function renderComments(){
+  const items=[];
+  rows().forEach(x=>{
+    if(x.txt_lektor)items.push({ev:x.eventName,text:x.txt_lektor,src:"k lektorovi"});
+    if(x.txt_vzkaz)items.push({ev:x.eventName,text:x.txt_vzkaz,src:"vzkaz"});
+  });
+  const bad=t=>IMPROVE_HINTS.some(h=>t.toLowerCase().includes(h));
+  const draw=arr=>arr.length?arr.map(i=>
+    `<p class="quote" style="border-color:${COLOR[i.ev]}">${esc(i.text)}
+     <span class="who">${esc(shortLabel(i.ev))} · ${i.src}</span></p>`).join("")
+    :`<p class="empty">Žádné komentáře v tomto výběru.</p>`;
+  document.getElementById("praise").innerHTML=draw(items.filter(i=>!bad(i.text)));
+  document.getElementById("improve").innerHTML=draw(items.filter(i=>bad(i.text)));
+}
+
+function renderAll(){renderKPIs();renderGrades();renderOrdinal();renderComments();}
+
+document.getElementById("note").innerHTML=`
+  <b>Poznámky k datům.</b>
+  <ul>
+    <li>Známkové otázky: školní stupnice, <b>1 = nejlepší</b>. Proto „% spokojených (1–2)", ne syrový průměr.</li>
+    <li>Dvojitá odpověď „SPÍŠE ANO, ROZHODNĚ NE" se počítá konzervativně jako „SPÍŠE NE".</li>
+    <li>Akce i barvy se generují automaticky z dat – nová akce ve formuláři se objeví sama.</li>
+    <li>Při malém počtu odpovědí má každá jednotlivá velkou váhu; ber procenta jako orientační.</li>
+  </ul>`;
+
+document.getElementById("reload").onclick=load;
+load();
+if(API_URL) setInterval(load, REFRESH_MS);
+</script>
